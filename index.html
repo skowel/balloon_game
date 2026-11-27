@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Шарики</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --night:#14183a; --amber:#f2b84b; --coral:#e8654a; --paper:#ede6d6; --violet:#8a6bd6; --teal:#5cc8b0; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body { margin:0; height:100%; background:var(--night); color:var(--paper);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow:hidden; touch-action:manipulation; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  .hud { position:fixed; top:0; left:0; right:0; padding:calc(env(safe-area-inset-top,0px) + 12px) 56px 0 18px;
+    display:flex; justify-content:space-between; align-items:flex-start; font-size:22px; font-weight:700; pointer-events:none; }
+  .mid { text-align:center; font-size:18px; color:var(--amber); min-height:24px; }
+  .mid small { display:block; font-size:13px; color:var(--paper); opacity:.7; font-weight:500; }
+  .lives { letter-spacing:4px; color:var(--coral); }
+  .screen { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:safe center;
+    gap:12px; text-align:center; padding:24px 18px; background:rgba(20,24,58,.4); overflow-y:auto; }
+  .screen.hidden, .hidden { display:none !important; }
+  h1 { margin:0; font-size:42px; line-height:1.05; color:var(--amber); }
+  p { margin:0; font-size:16px; max-width:320px; line-height:1.4; }
+  button { font:inherit; cursor:pointer; }
+  .big { margin-top:6px; font-size:20px; font-weight:700; padding:14px 38px; border:0; border-radius:999px; background:var(--amber); color:var(--night); }
+  .big:active, .mode:active { transform:scale(.97); }
+  .big.alt { background:transparent; color:var(--paper); border:2px solid rgba(237,230,214,.35); }
+  .big:disabled { opacity:.5; }
+  button:focus-visible { outline:3px solid var(--paper); outline-offset:3px; }
+  #list { width:100%; max-width:360px; display:flex; flex-direction:column; gap:10px; }
+  .mode { display:grid; grid-template-columns:1fr auto; gap:2px 10px; text-align:left; width:100%; padding:12px 14px;
+    background:rgba(20,24,58,.8); color:var(--paper); border:1.5px solid rgba(242,184,75,.5); border-radius:14px; }
+  .mode b { font-size:18px; color:var(--amber); }
+  .mode span { grid-column:1; font-size:13px; opacity:.8; line-height:1.3; }
+  .mode em { grid-row:1 / span 2; grid-column:2; align-self:center; font-style:normal; font-size:14px; font-weight:700; }
+  .mode em { text-align:right; }
+  .mode span.prev { grid-column:1 / -1; font-size:12px; opacity:.7; }
+  .mode:disabled { opacity:.55; border-color:rgba(237,230,214,.2); cursor:default; }
+  .mode:disabled b { color:var(--paper); }
+  .tut { position:fixed; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom,0px) + 18px); padding:14px 16px; text-align:left;
+    background:rgba(20,24,58,.93); border:1.5px solid rgba(237,230,214,.25); border-radius:16px; pointer-events:none; }
+  .tut b { color:var(--amber); font-size:18px; }
+  .tut p { margin-top:4px; font-size:15px; max-width:none; }
+  .tut .big { pointer-events:auto; margin-top:10px; padding:10px 28px; font-size:17px; }
+  #exit { position:fixed; right:12px; top:calc(env(safe-area-inset-top,0px) + 8px); width:34px; height:34px; padding:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+    background:rgba(237,230,214,.16); border:0; border-radius:50%; }
+  #exit i { display:block; width:12px; height:3px; border-radius:2px; background:var(--paper); }
+  h1, .screen p { text-shadow:0 1px 10px rgba(20,24,58,.95); }
+  .btns { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  .set { width:100%; max-width:340px; display:grid; grid-template-columns:1fr 1.3fr; gap:18px 14px; align-items:center; text-align:left; font-size:16px; }
+  .set input[type=range] { width:100%; accent-color:var(--amber); }
+  .sw { padding:8px 0; border-radius:999px; border:2px solid rgba(237,230,214,.35); background:transparent; color:var(--paper); font-weight:700; font-size:15px; }
+  .sw[aria-pressed=true] { background:var(--amber); color:var(--night); border-color:var(--amber); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud"><span id="score">0</span><div class="mid" id="combo"></div><span class="lives" id="lives"></span></div>
+<div class="tut hidden" id="tut"><b id="tutT"></b><p id="tutX"></p><button class="big hidden" id="tutNext">Готово</button></div>
+<button id="exit" class="hidden" aria-label="В меню"><i></i><i></i><i></i></button>
+
+<div class="screen" id="menu">
+  <h1>Шарики</h1>
+  <p>Лопай шарики, не трогай бомбы и копи комбо.</p>
+  <button class="big" id="menuPlay" disabled>Играть</button>
+  <button class="big alt" id="menuSet">Настройки</button>
+</div>
+
+<div class="screen hidden" id="modes">
+  <h1>Сложность</h1>
+  <div id="list"></div>
+  <div class="btns"><button class="big alt" id="modesBack">Назад</button><button class="big alt" id="modesSet">Настройки</button></div>
+</div>
+
+<div class="screen hidden" id="over">
+  <h1 id="overT"></h1>
+  <p id="overX"></p>
+  <button class="big" id="again">Ещё раз</button>
+  <button class="big alt" id="toModes">Выбор сложности</button>
+</div>
+
+<div class="screen hidden" id="settings">
+  <h1>Настройки</h1>
+  <div class="set">
+    <label for="musicR">Музыка</label><input type="range" id="musicR" min="0" max="100">
+    <label for="sfxR">Звуки</label><input type="range" id="sfxR" min="0" max="100">
+    <span>Анимированный фон</span><button class="sw" id="bgSw" role="switch" aria-pressed="true">Вкл</button>
+  </div>
+  <button class="big" id="setBack">Назад</button>
+</div>
+
+<div class="screen hidden" id="goal">
+  <h1>500 очков!</h1>
+  <p id="goalX"></p>
+  <button class="big" id="goalGo">Продолжить</button>
+  <button class="big alt" id="goalMenu">Главное меню</button>
+</div>
+
+<script>
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#14183a'); tg.setBackgroundColor('#14183a'); } catch(e){} }
+const haptic = (t) => { try { tg.HapticFeedback.impactOccurred(t); } catch(e){} };
+const notify = (t) => { try { tg.HapticFeedback.notificationOccurred(t); } catch(e){} };
+const $ = (id) => document.getElementById(id);
+
+const cv = $('c'), ctx = cv.getContext('2d');
+let W, H, DPR;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+}
+addEventListener('resize', resize); resize();
+const stars = Array.from({length: 60}, () => ({x: Math.random(), y: Math.random(), r: Math.random() * 1.4 + .3}));
+
+// ---------- режимы ----------
+const GOAL = 500;       // очков для открытия следующей сложности
+const REGEN_EVERY = 25; // +1 HP за каждые 25 комбо
+const M3 = { n:'Сложная', d:'Все шарики и бомбы', lives:3, rate:1.25, cap:140, i0:1.2, ir:.009, imin:.42, burst:40,
+  bomb:t=>Math.min(.2,.07+t*.002), dbl:t=>Math.min(.2,.08+t*.002), tgh:t=>Math.min(.09,.03+t*.001) };
+const MODES = {
+  1: { n:'Мирная', d:'Без бомб, изредка синие шарики, медленный темп', lives:3, rate:.8, cap:90, i0:1.2, ir:.005, imin:.65, burst:0,
+       bomb:t=>0, dbl:t=>Math.min(.1,.04+t*.001), tgh:t=>0 },
+  2: { n:'Лёгкая', d:'Синие и редкие фиолетовые шарики, мало бомб', lives:3, rate:1.1, cap:130, i0:1.2, ir:.007, imin:.6, burst:60,
+       bomb:t=>Math.min(.09,.04+t*.0007), dbl:t=>Math.min(.15,.07+t*.0015), tgh:t=>Math.min(.05,.015+t*.0006) },
+  3: M3,
+  4: Object.assign({}, M3, { n:'Хардкор', d:'Прежняя «Сложная», но одна жизнь', lives:1,
+       rate:1.5, cap:160, i0:1.1, ir:.01, imin:.36, burst:35,
+       bomb:t=>Math.min(.3,.1+t*.003), dbl:t=>Math.min(.2,.08+t*.002), tgh:t=>Math.min(.12,.04+t*.0015) })
+};
+const RANKS = [
+  { min:0,    n:'',        c:'#f2b84b', bd:'rgba(237,230,214,.35)', bg:'rgba(20,24,58,.55)', glow:'none' },
+  { min:500,  n:'Медь',    c:'#e2995c', bd:'#c77a3b', bg:'linear-gradient(135deg, rgba(128,70,30,.9), rgba(58,31,14,.92))', glow:'none' },
+  { min:1000, n:'Серебро', c:'#e4eaf3', bd:'#d5dce8', bg:'linear-gradient(135deg, rgba(122,132,150,.9), rgba(50,56,70,.93))', glow:'none' },
+  { min:1500, n:'Золото',  c:'#ffd860', bd:'#f5c542', bg:'linear-gradient(135deg, rgba(170,126,18,.9), rgba(76,54,6,.93))', glow:'0 0 14px rgba(245,197,66,.45)' },
+  { min:2000, n:'Алмаз',   c:'#9aeaff', bd:'#8fe8ff', bg:'linear-gradient(135deg, rgba(34,140,184,.92), rgba(14,50,92,.94))', glow:'0 0 16px rgba(143,232,255,.55)' }
+];
+const STEPS = [500, 1000, 1500, 2000, 3000];
+function rank(sc) { let r = RANKS[0]; for (const x of RANKS) if (sc >= x.min) r = x; return r; }
+function nextGoal(sc) { return STEPS.find(x => x > sc) || null; }
+const LOCK = { 1:'Сначала пройди обучение', 2:'500 очков на «Мирной»', 3:'500 очков на «Лёгкой»', 4:'500 очков на «Мирной», «Лёгкой» и «Сложной»' };
+
+// ---------- прогресс ----------
+const save = { tut:false, best:{1:0,2:0,3:0,4:0}, prev:{}, set:{ music:.6, sfx:.8, bg:true } };
+const useCloud = !!(tg && tg.CloudStorage && tg.isVersionAtLeast && tg.isVersionAtLeast('6.9'));
+function persist() {
+  const s = JSON.stringify(save);
+  try { useCloud ? tg.CloudStorage.setItem('save', s) : localStorage.setItem('save', s); } catch(e){}
+}
+function loadSave() {
+  let done = false;
+  const apply = (v) => {
+    if (done) return; done = true;
+    try { if (v) { const o = JSON.parse(v); save.tut = !!o.tut; for (const k of [1,2,3,4]) save.best[k] = +(o.best && o.best[k]) || 0;
+      if (o.prev) for (const k of [1,2,3,4]) if (typeof o.prev[k] === 'number') save.prev[k] = o.prev[k];
+      if (o.set) { for (const k of ['music','sfx']) if (typeof o.set[k] === 'number') save.set[k] = Math.min(1, Math.max(0, o.set[k]));
+        if (typeof o.set.bg === 'boolean') save.set.bg = o.set.bg; } } } catch(e){}
+    applyVol(); syncSettings();
+    $('menuPlay').disabled = false;
+  };
+  if (useCloud) {
+    try { tg.CloudStorage.getItem('save', (e, v) => apply(e ? null : v)); setTimeout(() => apply(null), 2000); } catch(e){ apply(null); }
+  } else { let v = null; try { v = localStorage.getItem('save'); } catch(e){} apply(v); }
+}
+function isUnlocked(id) {
+  const b = save.best;
+  if (id === 0) return true;
+  if (id === 1) return save.tut;
+  if (id === 4) return b[1] >= GOAL && b[2] >= GOAL && b[3] >= GOAL;
+  return b[id - 1] >= GOAL;
+}
+
+// ---------- экраны ----------
+function showScreen(id) { for (const s of ['menu','modes','over','settings','goal']) $(s).classList.toggle('hidden', s !== id); }
+function showModes() {
+  const list = $('list'); list.innerHTML = '';
+  for (const id of [0,1,2,3,4]) {
+    const ok = isUnlocked(id), b = document.createElement('button');
+    b.className = 'mode'; b.disabled = !ok;
+    const name = id ? MODES[id].n : 'Обучение';
+    const desc = !ok ? LOCK[id] : id ? MODES[id].d : 'Основные механики игры';
+    let right = '', extra = '';
+    if (!ok) right = '🔒';
+    else if (id === 0) right = save.tut ? 'пройдено ✓' : '';
+    else {
+      const bs = save.best[id], rk = rank(bs), nx = nextGoal(bs);
+      right = nx ? `${bs}/${nx}` : String(bs);
+      if (rk.n) right += `<br><small style="color:${rk.c}">${rk.n}</small>`;
+      b.style.background = rk.bg; b.style.borderColor = rk.bd; b.style.boxShadow = rk.glow;
+      if (typeof save.prev[id] === 'number') extra = `<span class="prev">Прошлый счёт: ${save.prev[id]}</span>`;
+    }
+    b.innerHTML = `<b>${name}</b><span>${desc}</span><em>${right}</em>${extra}`;
+    b.onclick = () => start(id);
+    list.appendChild(b);
+  }
+  showScreen('modes');
+}
+
+// ---------- игра ----------
+const COLORS = ['#f2b84b', '#e8654a', '#5cc8b0', '#ede6d6'];
+let mode = 1, maxLives = 3, balls = [], fx = [], score = 0, lives = 3, combo = 0, maxCombo = 0;
+let elapsed = 0, running = false, last = 0, spawnT = 0, shake = 0, tutStep = 0, tutT = 0, goalHit = false, paused = false;
+
+const MULT_STEP = 10, MULT_MAX = 10; // +1 к множителю за каждые 10 комбо
+function mult() { return Math.min(1 + Math.floor(combo / MULT_STEP), MULT_MAX); }
+function updateHud() {
+  $('score').textContent = mode ? score : '';
+  $('lives').textContent = mode ? '●'.repeat(lives) + '○'.repeat(maxLives - lives) : '';
+  $('combo').innerHTML = combo >= 2 ? `Комбо ${combo}<small>очки ×${mult()}</small>` : '';
+}
+function resetCombo() { if (combo) { combo = 0; updateHud(); } }
+function addFx(x, y, text, color) { fx.push({ x, y, t: 0, text, color }); }
+
+function start(id) {
+  mode = id; maxLives = id ? MODES[id].lives : 3; lives = maxLives;
+  balls = []; fx = []; score = 0; combo = 0; maxCombo = 0; elapsed = 0; spawnT = .3; shake = 0; tutStep = 0; tutT = .5;
+  running = true; goalHit = false; paused = false;
+  $('menu').classList.add('hidden'); $('modes').classList.add('hidden'); $('over').classList.add('hidden');
+  $('exit').classList.remove('hidden'); $('tut').classList.toggle('hidden', id !== 0);
+  if (id === 0) tutShow();
+  bgBalls = []; bgFx = []; bgCombo = 0; updateHud();
+}
+function stopRun() { running = false; paused = false; balls = []; $('exit').classList.add('hidden'); $('tut').classList.add('hidden'); }
+
+function diff() {
+  const m = MODES[mode], t = elapsed;
+  return { speed: 80 + Math.min(t * m.rate, m.cap), interval: Math.max(m.imin, m.i0 - t * m.ir),
+    burst: m.burst ? 1 + Math.floor(t / m.burst) : 1, bomb: m.bomb(t), double: m.dbl(t), tough: m.tgh(t) };
+}
+function spawnOne(d, ft) {
+  const roll = Math.random();
+  const type = ft || (roll < d.bomb ? 'bomb' : roll < d.bomb + d.tough ? 'tough' : roll < d.bomb + d.tough + d.double ? 'double' : 'normal');
+  const r = type === 'tough' ? 36 + Math.random() * 8 : type === 'double' ? 30 + Math.random() * 8 : 26 + Math.random() * 12;
+  let x = r + Math.random() * (W - 2 * r);
+  for (let k = 0; k < 10; k++) {
+    const cx = r + Math.random() * (W - 2 * r);
+    if (balls.every(o => o.y < H - 140 || Math.abs(o.x - cx) > o.r + r + 12)) { x = cx; break; }
+  }
+  const hp = type === 'tough' ? 3 : type === 'double' ? 2 : 1;
+  balls.push({ type, r, x, cx: x, y: H + r, v: d.speed * (0.85 + Math.random() * 0.4) * (type === 'tough' ? 0.8 : 1),
+    ph: Math.random() * 6.28, hp, maxhp: hp, flash: 0, color: COLORS[Math.floor(Math.random() * COLORS.length)] });
+}
+
+// ---------- обучение ----------
+const TUT = [
+  { t:'Шарик', x:'Тапни по шарику, чтобы лопнуть его.', type:'normal' },
+  { t:'Синий: 2 тапа', x:'Синий шарик лопается со второго тапа. Точки показывают, сколько тапов осталось. Лопни его.', type:'double' },
+  { t:'Фиолетовый: 3 тапа', x:'Фиолетовый самый прочный, зато даёт больше очков. Лопни его.', type:'tough' },
+  { t:'Бомба', x:'Тап по бомбе отнимает 1 HP и сбрасывает комбо. Не трогай её, дай ей улететь.', type:'bomb' },
+  { t:'Комбо', x:'Лопай шарики подряд без промахов. Каждые 10 комбо повышают множитель очков, максимум ×10. Набери комбо 5.', type:'normal', multi:true },
+  { t:'Жизни', x:'У тебя 3 HP. Улетевший шарик и тап по бомбе отнимают 1 HP. Тап мимо и упущенный шарик сбрасывают комбо. Каждые 25 комбо возвращают 1 HP.', info:true }
+];
+function tutShow() {
+  const s = TUT[tutStep];
+  $('tutT').textContent = `${s.t} (${tutStep + 1}/${TUT.length})`; $('tutX').textContent = s.x;
+  $('tutNext').classList.toggle('hidden', !s.info);
+}
+function tutAdvance() {
+  addFx(W / 2, H / 2, 'Верно!', '#5cc8b0'); notify('success');
+  sfx('chime'); tutStep++; balls = []; tutT = .9; tutShow();
+}
+function tutEvt(e, b) {
+  const s = TUT[tutStep]; if (!s || s.info) return;
+  if (e === 'pop' && (s.multi ? combo >= 5 : b.type === s.type)) return tutAdvance();
+  if (e === 'esc' && s.type === 'bomb' && b.type === 'bomb') return tutAdvance();
+  if (e === 'bomb') addFx(b.cx, b.y, 'В игре: −1 HP', '#e8654a');
+  tutT = .5;
+}
+function finishTutorial() {
+  save.tut = true; persist(); stopRun(); showModes();
+}
+
+// ---------- конец игры ----------
+function loseLife() { lives--; updateHud(); if (lives <= 0) end(); }
+function end() {
+  stopRun();
+  const before = [1,2,3,4].filter(isUnlocked), m = mode;
+  const isNew = score > save.best[m];
+  if (isNew) save.best[m] = score;
+  save.prev[m] = score; persist();
+  const opened = [1,2,3,4].filter(i => isUnlocked(i) && !before.includes(i)).map(i => '«' + MODES[i].n + '»');
+  $('overT').textContent = 'Счёт: ' + score;
+  $('overX').textContent = (isNew ? 'Новый рекорд! ' : '') + 'Лучшее комбо: ' + maxCombo + '.' + (opened.length ? ' Открыта сложность ' + opened.join(', ') + '!' : '') + (rank(save.best[m]).n ? ' Ранг: ' + rank(save.best[m]).n + '.' : '');
+  $('again').onclick = () => start(m);
+  showScreen('over'); notify(opened.length ? 'success' : 'error'); sfx(opened.length ? 'chime' : 'over');
+}
+
+function showGoal() {
+  goalHit = true; paused = true;
+  const before = [1,2,3,4].filter(isUnlocked);
+  if (save.best[mode] < GOAL) { save.best[mode] = GOAL; persist(); } // порог засчитан, сложность открыта
+  const opened = [1,2,3,4].filter(i => isUnlocked(i) && !before.includes(i)).map(i => '«' + MODES[i].n + '»');
+  $('goalX').textContent = opened.length ? 'Открыта сложность ' + opened.join(', ') + '!' : 'Отличный результат! Продолжаем или выходим?';
+  showScreen('goal'); notify('success'); sfx('chime');
+}
+
+// ---------- тапы ----------
+function drawOrder() { return balls.filter(b => b.type === 'bomb').concat(balls.filter(b => b.type !== 'bomb')); }
+function hit(px, py) {
+  if (!running || paused) return;
+  const ord = drawOrder();
+  for (let k = ord.length - 1; k >= 0; k--) {
+    const b = ord[k], dx = px - b.cx, dy = py - b.y;
+    if (dx * dx + dy * dy > (b.r * 1.3) ** 2) continue;
+    const i = balls.indexOf(b);
+    if (b.type === 'bomb') {
+      balls.splice(i, 1); combo = 0; shake = .35; haptic('heavy'); sfx('boom'); updateHud();
+      if (mode === 0) { tutEvt('bomb', b); return; }
+      addFx(b.cx, b.y, '-1 HP', '#e8654a'); loseLife(); return;
+    }
+    b.hp--; combo++; maxCombo = Math.max(maxCombo, combo);
+    if (mode && combo % REGEN_EVERY === 0 && lives < maxLives) { lives++; addFx(b.cx, b.y - 30, '+1 HP', '#5cc8b0'); notify('success'); sfx('chime'); }
+    if (b.hp > 0) { b.flash = .15; haptic('medium'); sfx('tick'); updateHud(); return; }
+    const gain = b.maxhp * mult();
+    if (mode) score += gain;
+    balls.splice(i, 1); haptic('light'); sfx('pop');
+    addFx(b.cx, b.y, mode ? '+' + gain : '', b.type === 'tough' ? '#b9a2ff' : b.type === 'double' ? '#8cc4ff' : '#f2b84b');
+    updateHud();
+    if (mode === 0) tutEvt('pop', b);
+    else if (mode <= 3 && !goalHit && score >= GOAL) showGoal();
+    return;
+  }
+  resetCombo(); // тап мимо
+}
+cv.addEventListener('pointerdown', (e) => hit(e.clientX, e.clientY));
+
+// ---------- отрисовка ----------
+function drawBall(b, t) {
+  const x = b.cx, y = b.y, r = b.r;
+  if (b.type === 'bomb') {
+    ctx.fillStyle = '#0d0f24'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = '#e8654a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.29); ctx.stroke();
+    ctx.strokeStyle = '#ede6d6'; ctx.beginPath(); ctx.moveTo(x + r * .3, y - r * .9); ctx.quadraticCurveTo(x + r * .7, y - r * 1.5, x + r * 1.1, y - r * 1.3); ctx.stroke();
+    ctx.fillStyle = Math.floor(t / 120) % 2 ? '#f2b84b' : '#e8654a'; ctx.beginPath(); ctx.arc(x + r * 1.1, y - r * 1.3, 5, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#e8654a'; ctx.font = `700 ${r}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', x, y + 2);
+    return;
+  }
+  const col = b.type === 'tough' ? '#8a6bd6' : b.type === 'double' ? '#4aa3ff' : b.color;
+  const g = ctx.createRadialGradient(x, y, r * .2, x, y, r * 2.1);
+  g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.1, 0, 6.29); ctx.fill();
+  ctx.strokeStyle = 'rgba(237,230,214,.35)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, y + r * 1.1); ctx.quadraticCurveTo(x + 8 * Math.sin(t / 300 + b.ph), y + r * 1.8, x, y + r * 2.4); ctx.stroke();
+  ctx.fillStyle = b.flash > 0 ? '#ffffff' : col;
+  ctx.beginPath(); ctx.ellipse(x, y, r * .85, r, 0, 0, 6.29); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - 5, y + r + 6); ctx.lineTo(x + 5, y + r + 6); ctx.lineTo(x, y + r - 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(x - r * .35, y - r * .4, r * .16, r * .3, .5, 0, 6.29); ctx.fill();
+  if (b.maxhp > 1) for (let k = 0; k < b.maxhp; k++) {
+    ctx.fillStyle = k < b.hp ? '#ede6d6' : 'rgba(237,230,214,.2)';
+    ctx.beginPath(); ctx.arc(x - (b.maxhp - 1) * 6 + k * 12, y + 2, 4, 0, 6.29); ctx.fill();
+  }
+}
+
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, .05); last = now;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+  if (shake > 0) { shake -= dt; ctx.translate((Math.random() - .5) * 10, (Math.random() - .5) * 10); }
+  ctx.fillStyle = 'rgba(237,230,214,.6)';
+  for (const s of stars) { ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, 6.29); ctx.fill(); }
+
+  if (running && !paused) {
+    elapsed += dt;
+    if (mode === 0) {
+      tutT -= dt; const s = TUT[tutStep];
+      if (s && !s.info && tutT <= 0 && !balls.length) spawnOne({ speed: 95 }, s.type);
+    } else {
+      const d = diff(); spawnT -= dt;
+      if (spawnT <= 0) {
+        const n = 1 + Math.floor(Math.random() * d.burst);
+        for (let k = 0; k < n; k++) spawnOne(d);
+        spawnT = d.interval + Math.random() * .3;
+      }
+    }
+    for (let i = balls.length - 1; i >= 0; i--) {
+      const b = balls[i]; b.y -= b.v * dt; b.flash -= dt;
+      b.cx = b.x + Math.sin(now / 700 + b.ph) * 8;
+      if (b.y < -b.r * 3) {
+        balls.splice(i, 1);
+        if (mode === 0) { if (b.type !== 'bomb') combo = 0; updateHud(); tutEvt('esc', b); }
+        else if (b.type !== 'bomb') { combo = 0; haptic('heavy'); sfx('miss'); loseLife(); if (!running) break; }
+      }
+    }
+    for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
+      const a = balls[i], o = balls[j], dx = a.cx - o.cx, dy = a.y - o.y, m = (a.r + o.r) * 0.95;
+      if (dx * dx + dy * dy < m * m) {
+        const sh = (dx >= 0 ? 1 : -1) * 140 * dt;
+        a.x = Math.min(W - a.r, Math.max(a.r, a.x + sh)); o.x = Math.min(W - o.r, Math.max(o.r, o.x - sh));
+      }
+    }
+    if (running) updateHud();
+  } else if (!running && save.set.bg) bgStep(dt, now);
+  for (const b of drawOrder()) drawBall(b, now);
+  if (!running && save.set.bg) bgDraw(now);
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const f = fx[i]; f.t += dt;
+    if (f.t > .6) { fx.splice(i, 1); continue; }
+    ctx.globalAlpha = 1 - f.t / .6; ctx.fillStyle = f.color; ctx.font = '700 24px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText(f.text, f.x, f.y - f.t * 70); ctx.globalAlpha = 1;
+  }
+  requestAnimationFrame(loop);
+}
+
+// ---------- фон меню ----------
+let bgBalls = [], bgFx = [], bgT = 0, bgCombo = 0;
+function bgSpawn() {
+  const roll = Math.random();
+  const type = roll < .18 ? 'bomb' : roll < .26 ? 'tough' : roll < .38 ? 'double' : 'normal';
+  const r = type === 'tough' ? 38 : type === 'double' ? 33 : 26 + Math.random() * 12, hp = type === 'tough' ? 3 : type === 'double' ? 2 : 1;
+  bgBalls.push({ type, r, x: r + Math.random() * (W - 2 * r), cx: 0, y: H + r, v: 55 + Math.random() * 55, ph: Math.random() * 6.28,
+    hp, maxhp: hp, flash: 0, color: COLORS[Math.floor(Math.random() * COLORS.length)],
+    popY: Math.random() < .85 ? H * (.12 + Math.random() * .7) : 0 });
+}
+function bgStep(dt, now) {
+  bgT -= dt; if (bgT <= 0) { bgT = .5 + Math.random() * .7; bgSpawn(); }
+  for (let i = bgBalls.length - 1; i >= 0; i--) {
+    const b = bgBalls[i]; b.y -= b.v * dt; b.cx = b.x + Math.sin(now / 700 + b.ph) * 8;
+    if (b.popY && b.y < b.popY) {
+      bgBalls.splice(i, 1);
+      if (b.type === 'bomb') { bgCombo = 0; bgFx.push({ x: b.cx, y: b.y, t: 0, text: '−1 HP', color: '#e8654a' }); }
+      else { bgCombo++; bgFx.push({ x: b.cx, y: b.y, t: 0, text: String(bgCombo), color: '#f2b84b' }); }
+    } else if (b.y < -b.r * 3) { bgBalls.splice(i, 1); if (b.type !== 'bomb') bgCombo = 0; }
+  }
+  for (let i = bgFx.length - 1; i >= 0; i--) { bgFx[i].t += dt; if (bgFx[i].t > .9) bgFx.splice(i, 1); }
+}
+function bgDraw(now) {
+  ctx.globalAlpha = .6;
+  for (const b of bgBalls.filter(b => b.type === 'bomb').concat(bgBalls.filter(b => b.type !== 'bomb'))) drawBall(b, now);
+  for (const f of bgFx) {
+    ctx.globalAlpha = (1 - f.t / .9) * .9; ctx.strokeStyle = f.color; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(f.x, f.y, 20 + f.t * 120, 0, 6.29); ctx.stroke();
+    ctx.fillStyle = f.color; ctx.font = '700 28px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(f.text, f.x, f.y - f.t * 50);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- звук (синтез через Web Audio, без файлов) ----------
+let AC = null, musicG, sfxG, mbus, noiseBuf, nextT = 0, bar = 0, beat = 0;
+const CH = [[110, 130.81, 164.81], [87.31, 110, 130.81], [130.81, 164.81, 196], [98, 123.47, 146.83]]; // Am F C G
+function ensureAudio() {
+  try {
+    if (!AC) {
+      const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+      AC = new C(); musicG = AC.createGain(); sfxG = AC.createGain(); mbus = AC.createGain();
+      const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+      const dly = AC.createDelay(2); dly.delayTime.value = .42;
+      const fb = AC.createGain(); fb.gain.value = .38; const wet = AC.createGain(); wet.gain.value = .45;
+      mbus.connect(lp); lp.connect(musicG); lp.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(wet); wet.connect(musicG);
+      musicG.connect(AC.destination); sfxG.connect(AC.destination);
+      noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      applyVol(); nextT = AC.currentTime + .2; setInterval(musicTick, 300);
+    }
+    if (AC.state === 'suspended' && !document.hidden) AC.resume();
+  } catch (e) {}
+}
+function applyVol() {
+  if (!AC) return;
+  musicG.gain.setTargetAtTime(save.set.music * .7, AC.currentTime, .05);
+  sfxG.gain.setTargetAtTime(save.set.sfx, AC.currentTime, .05);
+}
+function tone(f, t, dur, vol, type, att) {
+  const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + att); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g); g.connect(mbus); o.start(t); o.stop(t + dur + .05);
+}
+function musicTick() {
+  if (!AC || AC.state !== 'running') return;
+  if (save.set.music < .01) { nextT = AC.currentTime + .3; return; }
+  while (nextT < AC.currentTime + 1.2) {
+    const ch = CH[bar % 4];
+    if (beat === 0) for (const f of ch) tone(f, nextT, 6.5, .05, 'sine', 2);
+    if (Math.random() < .8) tone(ch[Math.floor(Math.random() * 3)] * (Math.random() < .5 ? 4 : 2), nextT, 1.8, .07, 'triangle', .02);
+    nextT += .75; if (++beat >= 8) { beat = 0; bar++; }
+  }
+}
+function noise(t, dur, f0, vol, type, f1) {
+  const s = AC.createBufferSource(); s.buffer = noiseBuf;
+  const f = AC.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(f0, t); if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const g = AC.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  s.connect(f); f.connect(g); g.connect(sfxG); s.start(t); s.stop(t + dur + .02);
+}
+function blip(t, f0, f1, dur, vol, type) {
+  const o = AC.createOscillator(), g = AC.createGain(); o.type = type || 'sine';
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g); g.connect(sfxG); o.start(t); o.stop(t + dur + .02);
+}
+function sfx(k) {
+  if (!AC || AC.state !== 'running' || save.set.sfx < .01) return;
+  try {
+    const t = AC.currentTime;
+    if (k === 'pop') { noise(t, .09, 900, .35, 'lowpass', 250); blip(t, 260 + Math.min(combo, 20) * 12, 110, .1, .3); }
+    else if (k === 'tick') blip(t, 420, 380, .05, .25, 'triangle');
+    else if (k === 'boom') { noise(t, .7, 1400, .9, 'lowpass', 90); blip(t, 140, 35, .5, .9); }
+    else if (k === 'miss') blip(t, 320, 140, .25, .35);
+    else if (k === 'chime') { blip(t, 660, 660, .25, .25); blip(t + .12, 990, 990, .35, .25); }
+    else if (k === 'over') { blip(t, 400, 300, .3, .3, 'triangle'); blip(t + .25, 300, 200, .5, .3, 'triangle'); }
+  } catch (e) {}
+}
+['pointerdown', 'touchend', 'click'].forEach(ev => addEventListener(ev, ensureAudio, { passive: true }));
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('button')) sfx('tick'); });
+document.addEventListener('visibilitychange', () => { if (AC) document.hidden ? AC.suspend() : AC.resume(); });
+try { tg.onEvent('deactivated', () => AC && AC.suspend()); tg.onEvent('activated', () => AC && AC.resume()); } catch (e) {}
+
+// ---------- настройки ----------
+let setBack = 'menu';
+function syncSettings() {
+  $('musicR').value = Math.round(save.set.music * 100); $('sfxR').value = Math.round(save.set.sfx * 100);
+  $('bgSw').textContent = save.set.bg ? 'Вкл' : 'Выкл'; $('bgSw').setAttribute('aria-pressed', save.set.bg);
+}
+function openSettings(from) { setBack = from; syncSettings(); showScreen('settings'); }
+$('menuSet').onclick = () => openSettings('menu');
+$('modesSet').onclick = () => openSettings('modes');
+$('setBack').onclick = () => { setBack === 'modes' ? showModes() : showScreen('menu'); };
+$('musicR').oninput = (e) => { save.set.music = +e.target.value / 100; applyVol(); };
+$('musicR').onchange = persist;
+$('sfxR').oninput = (e) => { save.set.sfx = +e.target.value / 100; applyVol(); };
+$('sfxR').onchange = () => { persist(); sfx('pop'); };
+$('bgSw').onclick = () => { save.set.bg = !save.set.bg; if (!save.set.bg) { bgBalls = []; bgFx = []; } syncSettings(); persist(); };
+
+// ---------- кнопки ----------
+$('menuPlay').onclick = () => { save.tut ? showModes() : start(0); };
+$('modesBack').onclick = () => showScreen('menu');
+$('toModes').onclick = showModes;
+$('tutNext').onclick = finishTutorial;
+$('goalGo').onclick = () => { $('goal').classList.add('hidden'); paused = false; };
+$('goalMenu').onclick = () => { save.prev[mode] = score; persist(); stopRun(); showScreen('menu'); };
+$('exit').onclick = () => { if (mode === 0) { stopRun(); showModes(); } else end(); };
+loadSave(); syncSettings();
+last = performance.now(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
