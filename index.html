@@ -333,7 +333,7 @@ function showModes() {
 const COLORS = ['#f2b84b', '#e8654a', '#5cc8b0', '#ede6d6'];
 const PW = { heart:'#ff6b8b', freeze:'#7fd8ff', star:'#ffd23f', blast:'#ff9f43', x2:'#b388ff', time:'#6df2a8' };
 const PWG = { heart:'♥', freeze:'❄', star:'★', blast:'✸', x2:'×2', time:'+5', explo:'✹' };
-function ballCol(b) { return PW[b.type] || (b.type === 'explo' ? '#ff5a2a' : b.type === 'boss' ? '#b5413a' : b.type === 'tough' ? '#8a6bd6' : b.type === 'double' ? '#4aa3ff' : b.color); }
+function ballCol(b) { return PW[b.type] || (b.type === 'explo' ? '#ff5a2a' : b.type === 'boss' ? (b.ghost ? '#6a4fb3' : '#b5413a') : b.type === 'tough' ? '#8a6bd6' : b.type === 'double' ? '#4aa3ff' : b.color); }
 let parts = [], skyT = 0;
 function burst(x, y, c, n, sp) {
   for (let i = 0; i < n; i++) { const a = Math.random() * 6.29, v = (sp || 160) * (.3 + Math.random());
@@ -346,7 +346,7 @@ function hills(col, base, amp, k, sp) {
   ctx.lineTo(W + 20, H + 20); ctx.fill();
 }
 function drawSky(now, dt) {
-  skyT += dt / 40; const a = Math.floor(skyT) % 3, f = skyT - Math.floor(skyT), e = f * f * (3 - 2 * f);
+  skyT += dt / 40; const a = ((Math.floor(skyT) % 3) + 3) % 3, f = skyT - Math.floor(skyT), e = f * f * (3 - 2 * f);
   const A = SKY[a], B = SKY[(a + 1) % 3], mix = (p, q) => p.map((v, i) => Math.round(v + (q[i] - v) * e));
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, 'rgb(' + mix(A[0], B[0]) + ')'); g.addColorStop(1, 'rgb(' + mix(A[1], B[1]) + ')');
@@ -390,10 +390,26 @@ function diff() {
   return { speed: 80 + Math.min(t * m.rate, m.cap), interval: Math.max(m.imin, m.i0 - t * m.ir),
     burst: m.burst ? 1 + Math.floor(t / m.burst) : 1, bomb: m.bomb(t), double: m.dbl(t), tough: m.tgh(t), pw: m.pw };
 }
+function bossAI(b, dt) {
+  b.cd = (b.cd === undefined ? 2 : b.cd) - dt;
+  if (!b.rage && b.hp <= b.maxhp / 2) { // ярость: быстрее, шире мотает, зовёт подмогу
+    b.rage = 1; b.amp = Math.min(W / 2 - b.r - 4, 105); b.v *= 1.5;
+    addFx(b.cx, b.y, 'ЯРОСТЬ!', '#ff3b3b', 1, 30); spawnOne({ speed: 100 }, pickPower());
+  }
+  if (b.ghost) { // призрак: временами неуязвим
+    b.gt = (b.gt === undefined ? 2 : b.gt) - dt;
+    if (b.gt <= 0) { b.off = !b.off; b.gt = b.off ? 1.3 : 2.2; }
+  }
+  if (b.cd <= 0) { // сбрасывает бомбы вниз
+    b.cd = b.rage ? 1.8 : 2.8;
+    tBall('bomb', b.cx, b.y + b.r * 1.5, -170);
+    if (b.rage) { tBall('bomb', b.cx - 75, b.y + b.r * 1.5, -190); tBall('bomb', b.cx + 75, b.y + b.r * 1.5, -190); }
+  }
+}
 function spawnBoss() {
-  const r = 60, hp = (mode === 5 ? 9 : mode === 2 ? 8 : 11) + 2 * Math.min(4, bossN);
-  balls.push({ type:'boss', r, x: W / 2, cx: W / 2, y: H + r, v: 38, ph: Math.random() * 6.28, hp, maxhp: hp, flash: 0, amp: Math.min(70, W / 2 - r - 4) });
-  addFx(W / 2, H * .4, 'БОСС!', '#e8654a', 1.6, 42); haptic('heavy'); sfx('miss'); shake = .2;
+  const r = 60, hp = (mode === 5 ? 13 : mode === 2 ? 12 : 16) + 3 * Math.min(4, bossN);
+  balls.push({ type:'boss', r, x: W / 2, cx: W / 2, y: H + r, v: 38, ph: Math.random() * 6.28, hp, maxhp: hp, flash: 0, amp: Math.min(70, W / 2 - r - 4), ghost: bossN % 2 === 1 });
+  addFx(W / 2, H * .4, bossN % 2 === 1 ? 'БОСС: ПРИЗРАК!' : 'БОСС: СТРЕЛОК!', '#e8654a', 1.6, 36); haptic('heavy'); sfx('miss'); shake = .2;
 }
 function pickPower() {
   const opts = [['freeze', 3], ['star', 3], ['blast', 2], ['x2', 2]];
@@ -473,31 +489,80 @@ function tBall(type, x, y, v) {
   balls.push({ type, r: type === 'explo' ? 32 : 28, x, cx: x, y, v, ph: Math.random() * 6.28, hp: 1, maxhp: 1, flash: 0, amp: 8, color: '#ff7a3d' });
 }
 function startTitan() {
-  const hp = mode === 2 ? 20 : 30;
-  titan = { hp, maxhp: hp, x: W / 2, y: H * .36, r: Math.min(W * .3, 110), depth: 0, t: 2.5, n: 0, atk: 0, hurt: 0 };
+  const hp = mode === 2 ? 30 : 45;
+  titan = { hp, maxhp: hp, x: W / 2, y: H * .36, r: Math.min(W * .3, 110), depth: 0, t: 2.5, n: 0, atk: 0, hurt: 0, last: -1, shield: 0 };
   balls = []; addFx(W / 2, H * .22, 'СУПЕР-БОСС!', '#e8654a', 2.2, 40); haptic('heavy'); sfx('miss'); shake = .5;
 }
+const ATK_NAMES = ['Залп', 'Бомбопад', 'Волна', 'Стена', 'Змея', 'Пулемёт', 'Двойная змея', 'Змея сверху', 'Три змеи', 'Встречные змеи', 'Быстрая змея'];
+const rxf = () => 36 + Math.random() * (W - 72);
+function snake(n, x, v, amp, step, p0, kind, fq) { // цепочка шаров, извивающаяся по экрану (v < 0 — падает сверху)
+  for (let i = 0; i < n; i++) {
+    tBall(kind(i), x, v < 0 ? -40 - i * 62 : H + 40 + i * 62, v);
+    const b = balls[balls.length - 1]; b.amp = Math.min(amp, W / 2 - 40); b.ph = p0 + i * step; if (fq) b.fq = fq;
+  }
+}
+const SN = i => i % 3 === 2 ? 'explo' : 'bomb';
+const ATK = [
+  (h, v) => { // залп снизу
+    for (let i = 0; i < (h ? 4 : 3); i++) tBall('explo', rxf(), H + 40 + i * 45, 125 * v);
+    for (let i = 0; i < (h ? 5 : 3); i++) tBall('bomb', rxf(), H + 70 + i * 55, 135 * v);
+  },
+  (h, v) => { // бомбопад сверху + взрывные снизу
+    for (let i = 0; i < (h ? 7 : 5); i++) tBall('bomb', rxf(), -40 - i * 90, -200 * v);
+    for (let i = 0; i < (h ? 3 : 2); i++) tBall('explo', rxf(), H + 40 + i * 70, 125 * v);
+  },
+  (h, v) => { // волна: ряд чередуется бомба / взрывной
+    for (let i = 0; i < 6; i++) tBall(i % 2 ? 'explo' : 'bomb', (i + .5) * W / 6, H + 40 + i * 25, 120 * v);
+    if (h) for (let i = 0; i < 6; i++) tBall(i % 2 ? 'bomb' : 'explo', (i + .5) * W / 6, H + 240 + i * 25, 120 * v);
+  },
+  (h, v) => { // стена бомб с проходом: в проходе взрывные шарики
+    const n = Math.max(5, Math.floor(W / 62)), gap = Math.floor(Math.random() * (n - 1));
+    for (let i = 0; i < n; i++) tBall(i === gap || i === gap + 1 ? 'explo' : 'bomb', (i + .5) * W / n, H + 40, 115 * v);
+  },
+  (h, v) => { // змея: цепочка извивается по экрану
+    for (let i = 0; i < (h ? 9 : 7); i++) {
+      tBall(i % 3 === 2 ? 'explo' : 'bomb', W / 2, H + 40 + i * 62, 120 * v);
+      const b = balls[balls.length - 1]; b.amp = Math.min(W / 2 - 40, 110); b.ph = i * -.55;
+    }
+  },
+  (h, v) => { // пулемёт: быстрые бомбы очередью
+    for (let i = 0; i < (h ? 8 : 6); i++) tBall(i % 4 === 3 ? 'explo' : 'bomb', rxf(), H + 40 + i * 110, 300 * v);
+  },
+  (h, v) => { // двойная змея: две цепочки извиваются в противофазе
+    snake(h ? 8 : 6, W * .3, 120 * v, 48, -.55, 0, SN); snake(h ? 8 : 6, W * .7, 120 * v, 48, -.55, Math.PI, SN);
+  },
+  (h, v) => { // змея сверху: цепочка спускается вниз, взрывные шарики надо ловить на лету
+    snake(h ? 9 : 7, W / 2, -170 * v, 110, -.55, 0, SN);
+  },
+  (h, v) => { // три тонкие змеи рядом: взрывные в голове и в хвосте
+    const a = Math.min(40, W / 6 - 24);
+    for (let k = 0; k < 3; k++) snake(h ? 6 : 5, W * (k * 2 + 1) / 6, 115 * v, a, -.7, k * 2, i => i % 4 === 0 ? 'explo' : 'bomb');
+  },
+  (h, v) => { // встречные змеи: одна поднимается, другая падает
+    snake(h ? 8 : 6, W * .3, 125 * v, 80, -.55, 0, SN); snake(h ? 8 : 6, W * .7, -165 * v, 80, -.55, Math.PI, SN);
+  },
+  (h, v) => { // быстрая змея: быстро виляет и быстро летит
+    snake(h ? 9 : 7, W / 2, 230 * v, Math.min(W / 2 - 40, 130), -.7, 0, SN, 280);
+  }
+];
 function titanStep(dt) {
-  const T = titan, hard = mode >= 3, v = hard ? 1.25 : 1, rx = () => 36 + Math.random() * (W - 72);
-  T.t -= dt; T.hurt -= dt; T.atk -= dt;
+  const T = titan, hard = mode >= 3;
+  const ph = T.hp < T.maxhp * .25 ? 2 : T.hp < T.maxhp * .55 ? 1 : 0, v = (hard ? 1.25 : 1) * (1 + .12 * ph);
+  T.t -= dt; T.hurt -= dt; T.atk -= dt; T.shield -= dt;
   T.depth += ((T.atk > 0 ? 1 : 0) - T.depth) * Math.min(1, dt * 4);
   if (T.t > 0) return;
-  const k = T.n++ % 3;
-  if (k === 0) { // залп снизу: взрывные шарики и бомбы вперемешку
-    for (let i = 0; i < (hard ? 4 : 3); i++) tBall('explo', rx(), H + 40 + i * 45, 125 * v);
-    for (let i = 0; i < (hard ? 5 : 3); i++) tBall('bomb', rx(), H + 70 + i * 55, 135 * v);
-  } else if (k === 1) { // бомбопад сверху + взрывные снизу
-    for (let i = 0; i < (hard ? 7 : 5); i++) tBall('bomb', rx(), -40 - i * 90, -200 * v);
-    for (let i = 0; i < (hard ? 3 : 2); i++) tBall('explo', rx(), H + 40 + i * 70, 125 * v);
-  } else { // волна: ряд чередуется бомба / взрывной
-    for (let i = 0; i < 6; i++) tBall(i % 2 ? 'explo' : 'bomb', (i + .5) * W / 6, H + 40 + i * 25, 120 * v);
-    if (hard) for (let i = 0; i < 6; i++) tBall(i % 2 ? 'bomb' : 'explo', (i + .5) * W / 6, H + 240 + i * 25, 120 * v);
-  }
-  T.atk = 3.4; T.t = 5.6; haptic('heavy'); sfx('miss');
+  let a; do { a = Math.floor(Math.random() * ATK.length); } while (a === T.last); T.last = a;
+  ATK[a](hard, v);
+  if (ph === 2) { let c; do { c = Math.floor(Math.random() * ATK.length); } while (c === a); ATK[c](hard, v); } // ярость: две атаки сразу
+  addFx(W / 2, H * .62, ATK_NAMES[a] + (ph === 2 ? ' + ещё!' : ''), '#ffb36b', 1, 24);
+  if (ph >= 1 && Math.random() < .45) { T.shield = 4; addFx(T.x, T.y - T.r, 'ЩИТ!', '#7fd8ff', 1.2, 30); }
+  T.atk = 3.4; T.t = 5.6 - ph * .9; haptic('heavy'); sfx('miss');
 }
 function hitTitan(b) {
   if (!titan) return;
-  const T = titan; T.hp--; T.hurt = .25; shake = .2;
+  const T = titan;
+  if (T.shield > 0) { addFx(T.x, T.y, 'Щит!', '#7fd8ff', .6, 26); sfx('tick'); return; } // под щитом урона нет
+  T.hp--; T.hurt = .25; shake = .2;
   burst(T.x, T.y, '#ff9f43', 22, 300); addFx(T.x, T.y, '−1', '#ff9f43', .7, 34); sfx('blast');
   if (T.hp <= 0) titanDown();
 }
@@ -511,26 +576,52 @@ function titanDown() {
   if (mode && lives < maxLives) spawnOne({ speed: 110 }, 'heart');
 }
 function drawTitan(now) {
-  const T = titan, sc = 1 - .42 * T.depth, r = T.r * sc;
-  const x = T.x + Math.sin(now / 900) * 12, y = T.y - 50 * T.depth + Math.sin(now / 600) * 6;
+  const T = titan, sc = 1 - .42 * T.depth, r = T.r * sc, ph = T.hp < T.maxhp * .25 ? 2 : T.hp < T.maxhp * .55 ? 1 : 0;
+  const x = T.x + Math.sin(now / 900) * 12 + (ph === 2 ? (Math.random() - .5) * 4 : 0), y = T.y - 50 * T.depth + Math.sin(now / 600) * 6;
+  const hot = ['#b388ff', '#ff9f43', '#ff3b3b'][ph];
+  const poly = (p) => { ctx.beginPath(); p.forEach((q, i) => i ? ctx.lineTo(x + q[0] * r, y + q[1] * r) : ctx.moveTo(x + q[0] * r, y + q[1] * r)); ctx.stroke(); };
   ctx.globalAlpha = 1 - .35 * T.depth;
-  const g = ctx.createRadialGradient(x, y, r * .2, x, y, r * 2.2);
-  g.addColorStop(0, 'rgba(232,101,74,.45)'); g.addColorStop(1, 'rgba(232,101,74,0)');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.29); ctx.fill();
-  ctx.fillStyle = '#5b1f5e';
-  for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + sx * r * .35, y - r * .85); ctx.lineTo(x + sx * r * .85, y - r * 1.5); ctx.lineTo(x + sx * r * .7, y - r * .5); ctx.fill(); }
-  ctx.fillStyle = T.hurt > 0 ? '#ffffff' : '#3a1442'; ctx.beginPath(); ctx.ellipse(x, y, r * .9, r, 0, 0, 6.29); ctx.fill();
-  const e = T.atk > 0 ? '#ff3b3b' : '#ffd23f';
-  ctx.fillStyle = e;
-  for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sx * r * .36, y - r * .12, r * .17, r * .24, sx * .45, 0, 6.29); ctx.fill(); }
-  ctx.strokeStyle = e; ctx.lineWidth = Math.max(3, 6 * sc); ctx.beginPath(); ctx.moveTo(x - r * .5, y + r * .42);
-  for (let i = 1; i <= 6; i++) ctx.lineTo(x - r * .5 + i * r * .167, y + r * (i % 2 ? .6 : .42));
-  ctx.stroke(); ctx.globalAlpha = 1;
-  const bw = W * .8, bx = (W - bw) / 2;
-  ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(bx, 66, bw, 14);
-  ctx.fillStyle = '#ff7a3d'; ctx.fillRect(bx, 66, bw * Math.max(0, T.hp) / T.maxhp, 14);
+  let g = ctx.createRadialGradient(x, y, r * .3, x, y, r * 2.4); // аура и орбиты огней
+  g.addColorStop(0, hot + '66'); g.addColorStop(1, hot + '00');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, 6.29); ctx.fill();
+  ctx.fillStyle = hot;
+  for (let i = 0; i < 6; i++) { const a = now / 700 + i * 1.047; ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 1.45, y + Math.sin(a) * r * .5 - r * .1, Math.max(3, 6 * sc), 0, 6.29); ctx.fill(); }
+  const horn = (bx, by, tx, ty, w) => { ctx.beginPath(); ctx.moveTo(bx - w, by); ctx.lineTo(tx, ty); ctx.lineTo(bx + w, by); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+  ctx.fillStyle = '#2a1038'; ctx.strokeStyle = '#c9a14a'; ctx.lineWidth = Math.max(2, 3 * sc); // корона из рогов
+  horn(x, y - r * .9, x, y - r * 1.8, r * .16); horn(x - r * .5, y - r * .8, x - r * .95, y - r * 1.55, r * .14); horn(x + r * .5, y - r * .8, x + r * .95, y - r * 1.55, r * .14);
+  horn(x - r * .8, y - r * .5, x - r * 1.35, y - r * 1.05, r * .12); horn(x + r * .8, y - r * .5, x + r * 1.35, y - r * 1.05, r * .12);
+  g = ctx.createRadialGradient(x - r * .3, y - r * .4, r * .1, x, y, r * 1.1); // броня-тело
+  g.addColorStop(0, '#6b2f86'); g.addColorStop(.6, '#3a1442'); g.addColorStop(1, '#14081c');
+  ctx.fillStyle = T.hurt > 0 ? '#ffffff' : g; ctx.beginPath(); ctx.ellipse(x, y, r * .92, r, 0, 0, 6.29); ctx.fill();
+  ctx.strokeStyle = hot; ctx.lineWidth = Math.max(2, 3 * sc); ctx.stroke();
+  if (ph >= 1) { // трещины разгораются по мере потери здоровья
+    ctx.lineWidth = Math.max(2, (ph === 2 ? 5 : 3) * sc);
+    poly([[-.75, -.25], [-.5, -.05], [-.6, .2], [-.35, .38]]); poly([[.7, -.3], [.45, -.12], [.55, .12]]); poly([[.1, -.85], [.22, -.6], [.05, -.4]]);
+  }
+  const e = T.atk > 0 ? '#ff3b3b' : '#ffd23f'; // третий глаз и два боковых
+  ctx.fillStyle = e; ctx.beginPath(); ctx.arc(x, y - r * .52, r * .11, 0, 6.29); ctx.fill();
+  for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sx * r * .38, y - r * .1, r * .19, r * .26, sx * .5, 0, 6.29); ctx.fill(); }
+  ctx.fillStyle = '#14081c'; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sx * r * .38, y - r * .1, r * .05, r * .2, sx * .5, 0, 6.29); ctx.fill(); }
+  const op = T.atk > 0 ? .3 : .13, my = y + r * .52, mh = r * op, rx = r * .52; // пасть: открывается при атаке
+  ctx.fillStyle = '#0b040f'; ctx.beginPath(); ctx.ellipse(x, my, rx, mh, 0, 0, 6.29); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.ellipse(x, my, rx, mh, 0, 0, 6.29); ctx.clip(); ctx.fillStyle = '#f4efe2';
+  for (let i = 0; i < 7; i++) {
+    const tx = x - rx + (i + .5) * rx * 2 / 7, w = rx / 7;
+    ctx.beginPath(); ctx.moveTo(tx - w, my - mh); ctx.lineTo(tx, my - mh + mh * .8); ctx.lineTo(tx + w, my - mh); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(tx - w, my + mh); ctx.lineTo(tx, my + mh - mh * .8); ctx.lineTo(tx + w, my + mh); ctx.fill();
+  }
+  ctx.restore();
+  if (T.shield > 0) { // двойное кольцо щита
+    ctx.globalAlpha = .5 + .3 * Math.sin(now / 120); ctx.strokeStyle = '#7fd8ff'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, r * 1.35, 0, 6.29); ctx.stroke();
+    ctx.setLineDash([12, 9]); ctx.lineDashOffset = -now / 25; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r * 1.5, 0, 6.29); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.globalAlpha = 1;
+  const bw = W * .8, bx = (W - bw) / 2, f = Math.max(0, T.hp) / T.maxhp; // полоска здоровья с метками фаз
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(bx - 2, 64, bw + 4, 20);
+  ctx.fillStyle = hot; ctx.fillRect(bx, 66, bw * f, 16);
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; for (const m of [.25, .55]) ctx.fillRect(bx + bw * m - 1, 64, 2, 20);
   ctx.fillStyle = '#fff'; ctx.font = '700 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('СУПЕР-БОСС  ' + Math.max(0, T.hp) + '/' + T.maxhp, W / 2, 73);
+  ctx.fillText('СУПЕР-БОСС  ' + Math.max(0, T.hp) + '/' + T.maxhp + (ph === 2 ? '  · ЯРОСТЬ' : ph === 1 ? '  · ФАЗА 2' : ''), W / 2, 74);
 }
 
 function chainPop(b) {
@@ -618,6 +709,7 @@ function hit(px, py) {
       else { addFx(b.cx, b.y, '-1 HP', '#e8654a'); loseLife(); }
       return;
     }
+    if (b.type === 'boss' && b.off) { addFx(b.cx, b.y, 'Неуязвим!', '#aab4d8'); return; }
     b.hp--; registerHit(b.cx, b.y);
     if (b.hp > 0) { b.flash = .15; haptic('medium'); sfx('tick'); burst(b.cx, b.y, ballCol(b), 4, 110); updateHud(); return; }
     balls.splice(i, 1);
@@ -671,13 +763,33 @@ function drawBall(b, t) {
   ctx.beginPath(); ctx.moveTo(x - 5, y + r + 6); ctx.lineTo(x + 5, y + r + 6); ctx.lineTo(x, y + r - 2); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(x - r * .35, y - r * .4, r * .16, r * .3, .5, 0, 6.29); ctx.fill();
   if (b.type === 'boss') {
-    ctx.fillStyle = '#fff'; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sx * r * .32, y - r * .1, r * .17, r * .2, 0, 0, 6.29); ctx.fill(); }
-    ctx.fillStyle = '#14183a'; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(x + sx * r * .32, y - r * .06, r * .08, 0, 6.29); ctx.fill(); }
-    ctx.strokeStyle = '#14183a'; ctx.lineWidth = 4; ctx.beginPath();
-    ctx.moveTo(x - r * .55, y - r * .42); ctx.lineTo(x - r * .12, y - r * .28); ctx.moveTo(x + r * .55, y - r * .42); ctx.lineTo(x + r * .12, y - r * .28);
-    ctx.moveTo(x - r * .2, y + r * .4); ctx.lineTo(x + r * .2, y + r * .4); ctx.stroke();
-    const bw = r * 1.6; ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - bw / 2, y - r - 22, bw, 8);
-    ctx.fillStyle = '#e8654a'; ctx.fillRect(x - bw / 2, y - r - 22, bw * Math.max(0, b.hp) / b.maxhp, 8);
+    const pulse = .5 + .5 * Math.sin(t / 140), ink = '#14183a';
+    if (b.ghost) { // ПРИЗРАК: волнистый хвост, нимб, пустые глаза с голубым огнём
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x - r * .8, y + r * .45);
+      for (let i = 0; i <= 8; i++) ctx.lineTo(x - r * .8 + i * r * .2, y + r * (1.0 + (i % 2 ? .3 : .02) + .06 * Math.sin(t / 200 + i)));
+      ctx.lineTo(x + r * .8, y + r * .45); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#7ff0ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y - r * 1.1 + pulse * 3, r * .38, r * .1, 0, 0, 6.29); ctx.stroke();
+      ctx.fillStyle = ink; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sx * r * .33, y - r * .12, r * .18, r * .26, sx * .25, 0, 6.29); ctx.fill(); }
+      ctx.fillStyle = '#7ff0ff'; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(x + sx * r * .33, y - r * .08 + pulse * 2, r * .07, 0, 6.29); ctx.fill(); }
+      ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(x, y + r * .38, r * .14, r * (.2 + pulse * .04), 0, 0, 6.29); ctx.fill();
+    } else { // СТРЕЛОК: броня с заклёпками, шипы, забрало, пушка с зарядкой
+      ctx.save(); ctx.beginPath(); ctx.ellipse(x, y, r * .85, r, 0, 0, 6.29); ctx.clip();
+      ctx.fillStyle = 'rgba(30,22,40,.85)'; ctx.fillRect(x - r, y + r * .12, r * 2, r * .22);
+      ctx.fillStyle = '#c9a14a'; for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.arc(x + i * r * .24, y + r * .23, 3, 0, 6.29); ctx.fill(); }
+      ctx.restore();
+      ctx.fillStyle = '#2b2f45';
+      for (const sx of [-1, 0, 1]) { ctx.beginPath(); ctx.moveTo(x + sx * r * .4 - r * .1, y - r * .92); ctx.lineTo(x + sx * r * .4, y - r * 1.3); ctx.lineTo(x + sx * r * .4 + r * .1, y - r * .92); ctx.fill(); }
+      ctx.fillStyle = ink; ctx.fillRect(x - r * .56, y - r * .36, r * 1.12, r * .28);
+      ctx.fillStyle = b.rage ? '#ff3b3b' : '#ffd23f'; for (const sx of [-1, 1]) ctx.fillRect(x + sx * r * .3 - r * .15, y - r * .27, r * .3, r * .1);
+      const ch = b.cd !== undefined && b.cd < .6 ? 1 - b.cd / .6 : 0; // перед выстрелом пушка разгорается
+      ctx.fillStyle = '#2b2f45'; ctx.fillRect(x - r * .17, y + r * .92, r * .34, r * .36);
+      ctx.fillStyle = 'rgba(255,130,60,' + (.35 + .65 * ch) + ')'; ctx.beginPath(); ctx.arc(x, y + r * 1.3, r * (.12 + .12 * ch), 0, 6.29); ctx.fill();
+    }
+    if (b.rage) { ctx.strokeStyle = 'rgba(255,59,59,' + (.4 + .4 * pulse) + ')'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(x, y, r * 1.0, r * 1.12, 0, 0, 6.29); ctx.stroke(); }
+    const bw = r * 1.8, by = y - r - 26;
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - bw / 2 - 2, by - 2, bw + 4, 13);
+    ctx.fillStyle = b.rage ? '#ff3b3b' : b.ghost ? '#9b7fff' : '#e8654a'; ctx.fillRect(x - bw / 2, by, bw * Math.max(0, b.hp) / b.maxhp, 9);
+    ctx.fillStyle = '#fff'; ctx.font = '700 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.ghost ? 'ПРИЗРАК' : 'СТРЕЛОК', x, by - 9);
   }
   if (PWG[b.type]) {
     ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r * 1.3 + Math.sin(t / 180) * 3, 0, 6.29); ctx.stroke();
@@ -691,7 +803,12 @@ function drawBall(b, t) {
 }
 
 function loop(now) {
-  const dt = Math.min((now - last) / 1000, .05); last = now;
+  try { frame(now); } catch (e) { console.error(e); }
+  requestAnimationFrame(loop);
+}
+function frame(now) {
+  if (W !== innerWidth || H !== innerHeight) resize();
+  const dt = Math.max(0, Math.min((now - last) / 1000, .05)); last = now;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
   if (shake > 0) { shake -= dt; ctx.translate((Math.random() - .5) * 10, (Math.random() - .5) * 10); }
   drawSky(now, dt);
@@ -723,10 +840,12 @@ function loop(now) {
     }
     for (let i = balls.length - 1; i >= 0; i--) {
       const b = balls[i]; b.y -= b.v * dt * sf; b.flash -= dt;
-      b.cx = b.x + Math.sin(now / (b.amp > 8 ? 420 : 700) + b.ph) * (b.amp || 8);
+      b.cx = b.x + Math.sin(now / (b.fq || (b.amp > 8 ? 420 : 700)) + b.ph) * (b.amp || 8);
+      if (b.type === 'boss') bossAI(b, dt * sf);
       if (b.v < 0 && b.y > H + b.r * 3) { balls.splice(i, 1); continue; } // упавшие бомбы без штрафа
       if (b.v > 0 && b.y < -b.r * 3) {
         balls.splice(i, 1);
+        if (b.type === 'explo' && titan && titan.hp < titan.maxhp * .55) { titan.hp++; addFx(titan.x, titan.y + 40, '+1 исцеление', '#5cc8b0', .9, 22); }
         if (mode === 0) { if (b.type !== 'bomb' && !PW[b.type]) combo = 0; updateHud(); tutEvt('esc', b); }
         else if (b.type !== 'bomb' && b.type !== 'explo' && !PW[b.type]) { combo = 0; haptic('heavy'); sfx('miss'); loseLife(); if (!running) break; }
       }
@@ -741,7 +860,7 @@ function loop(now) {
     if (mode === 5 && running) { timeLeft -= dt; if (timeLeft <= 0) end(); }
     if (running) updateHud();
   } else if (!running && save.set.bg) bgStep(dt, now);
-  for (const b of drawOrder()) drawBall(b, now);
+  for (const b of drawOrder()) { if (b.off) ctx.globalAlpha = .3; drawBall(b, now); ctx.globalAlpha = 1; }
   if (!running && save.set.bg) bgDraw(now);
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i]; p.life -= dt; if (p.life <= 0) { parts.splice(i, 1); continue; }
@@ -766,7 +885,6 @@ function loop(now) {
     ctx.globalAlpha = Math.min(1, (1 - f.t / dur) * 1.6); ctx.fillStyle = f.color; ctx.font = '700 ' + (f.size || 24) + 'px system-ui'; ctx.textAlign = 'center';
     ctx.fillText(f.text, f.x, f.y - (f.dur ? 0 : f.t * 70)); ctx.globalAlpha = 1;
   }
-  requestAnimationFrame(loop);
 }
 
 // ---------- фон меню ----------
